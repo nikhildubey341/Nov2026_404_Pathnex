@@ -1,0 +1,73 @@
+Day 02 - Services & Tags
+
+# Ansible - Install & Enable Nginx
+- name: Install and start Nginx on Pathnex   # name (play) = a label for the whole job
+  hosts: all                                 # hosts: all = run on every server in the inventory file
+  become: yes                                # become: yes = run as admin (sudo)
+
+  tasks:                                     # tasks = the list of steps to run in order
+    - name: Install nginx                    # name (task) = a label for one step
+      yum:                                   # yum = package manager used to install software
+        name: nginx                          # name (module) = the package to install
+        state: present                       # state: present = make sure it is installed
+
+    - name: Enable nginx
+      service:                               # service = module that controls background services
+        name: nginx                          # name (service module) = the service to manage
+        state: started                       # state: started = make sure the service is running now
+        enabled: yes                         # enabled: yes = start the service automatically after reboot
+
+
+# Terraform - EC2 with Tags (r5.2xlarge)
+provider "aws" {                             # provider = tells Terraform which cloud to talk to
+  region = "us-east-1"                       # region = the data center location to use
+}
+
+resource "aws_instance" "PathnexEC2" {       # resource = a thing Terraform creates (type + my own nickname)
+  ami           = "ami-0abcd1234abcd1234"    # ami = the OS image used to create the server
+  instance_type = "r5.2xlarge"               # instance_type = the size of the server (CPU and RAM)
+
+  tags = {                                   # tags = labels used to find and organise the server
+    Name        = "Pathnex-Server"           # Name = the name shown in the AWS console
+    Environment = "Training"                 # Environment = which stage the server is for (training, test, prod)
+    Owner       = "PathnexStudent"           # Owner = the person responsible for the server
+  }
+}
+
+
+# Kubernetes - Deployment with 2 Replicas
+apiVersion: apps/v1                          # apiVersion = which Kubernetes API version this object uses
+kind: Deployment                             # kind = the type of object to create
+metadata:                                    # metadata = information that identifies this object
+  name: pathnex-deployment                   # name (Kubernetes) = the name of this object
+spec:                                        # spec = the desired setup of this object
+  replicas: 2                                # replicas = how many pods should always be running
+  selector:                                  # selector = how it finds the pods that belong to it
+    matchLabels:                             # matchLabels = pods with this label belong to it
+      app: pathnex-app
+  template:                                  # template = the blueprint used to create each pod
+    metadata:
+      labels:                                # labels = tags attached to the pod (must match the selector)
+        app: pathnex-app
+    spec:
+      containers:                            # containers = the list of containers inside the pod
+        - name: app                          # name (container) = the name of the container inside the pod
+          image: nginx                       # image = the Docker image to run
+          ports:                             # ports = the list of ports the container uses
+            - containerPort: 80              # containerPort = the port the app listens on inside the container
+
+
+# Shell Script - Disk Usage
+#!/bin/bash
+df -h                                        # df -h = shows disk space usage in human-readable sizes
+
+# Docker
+# Docker Images & Containers
+docker pull ubuntu                           # docker pull = downloads an image from the registry
+docker images                                # docker images = lists the images stored on this machine
+docker ps -a                                 # docker ps -a = lists all containers, running and stopped
+
+# Docker File
+FROM ubuntu:22.04                            # FROM = the base image to start from
+RUN apt update                               # RUN = runs a command while the image is being built | apt update = refreshes the list of available packages
+CMD ["echo", "Hello Nikhil"]                 # CMD = the default command that runs when the container starts | echo = prints the given text on the screen
