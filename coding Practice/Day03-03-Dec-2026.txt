@@ -1,0 +1,74 @@
+Day 03 - Ansible, Terraform & Kubernetes Basics
+# Ansible - Install Apache and Start Service
+
+- name: Install and Start Apache        # name (play) = a label for the whole job
+  hosts: all                            # hosts: all = run on every server in the inventory file
+  become: yes                           # become: yes = run as admin (sudo)
+  tasks:                                # tasks = the list of steps to run in order
+    - name: Install apache              # name (task) = a label for one step
+      yum:                              # yum = package manager used to install software
+        name: httpd                     # name (module) = the package to install
+        state: present                  # state: present = make sure it is installed
+
+    - name: Start apache
+      service:                          # service = module that controls background services
+        name: httpd                     # name (service module) = the service to manage
+        state: started                  # state: started = make sure the service is running now
+        enabled: yes                    # enabled: yes = start the service automatically after reboot
+
+
+# Terraform - EC2 Instance (t3.medium)
+provider "aws" {                                  # provider = tells Terraform which cloud to talk to
+  region = "us-east-1"                            # region = the data center location to use
+}
+
+resource "aws_instance" "PathnexEC2" {            # resource = a thing Terraform creates (type + my own nickname)
+  ami           = "ami-0abcd1234abcd1234"         # ami = the OS image used to create the server
+  instance_type = "t3.medium"                     # instance_type = the size of the server (CPU and RAM)
+  tags = {                                        # tags = labels used to find and organise the server
+    Name = "Pathnex-T3"                           # Name = the name shown in the AWS console
+  }
+}
+
+# Kubernetes - Create a ReplicaSet with 3 Replicas
+apiVersion: apps/v1                     # apiVersion = which Kubernetes API version this object uses
+kind: ReplicaSet                        # kind = the type of object to create
+metadata:                               # metadata = information that identifies this object
+  name: pathnex-replicaset              # name (Kubernetes) = the name of this object
+spec:                                   # spec = the desired setup of this object
+  replicas: 3                           # replicas = how many pods should always be running
+  selector:                             # selector = how it finds the pods that belong to it
+    matchLabels:                        # matchLabels = pods with this label belong to it
+      app: pathnex-app
+  template:                             # template = the blueprint used to create each pod
+    metadata:
+      labels:                           # labels = tags attached to the pod (must match the selector)
+        app: pathnex-app
+    spec:
+      containers:                       # containers = the list of containers inside the pod
+        - name: app                     # name (container) = the name of the container inside the pod
+          image: nginx                  # image = the Docker image to run
+          ports:                        # ports = the list of ports the container uses
+            - containerPort: 80         # containerPort = the port the app listens on inside the container
+			
+# Shell Script - User Info
+#!/bin/bash
+echo "Current user: $(whoami)"          # echo = prints the given text on the screen | $( ) = runs the command inside and puts its output in the text | whoami = shows the current username
+echo "Current user groups: $(groups)"   # groups = shows the groups the current user belongs to
+
+
+# Docker
+# Docker File for Nginx Web Server
+FROM nginx:latest                                          # FROM = the base image to start from | nginx:latest = the newest version of the nginx image
+COPY index.html /usr/share/nginx/html/index.html           # COPY = copies a file from my computer into the image
+
+# HTML
+<h1>Hello Pathnex</h1>                                     # h1 = the biggest heading on the page
+
+# Bash
+# Real Path
+/usr/share/nginx/html                                      # /usr/share/nginx/html = the folder where nginx reads web pages from
+
+# Bash
+docker build -t pathnex-nginx .                            # docker build = builds an image from the Dockerfile | -t = gives the image a name (tag) | . = the current folder
+docker run -d -p 80:80 pathnex-nginx                       # docker run = create and start a container from an image | -d = runs the container in the background | -p 80:80 = connects port 80 of my computer to port 80 of the container
