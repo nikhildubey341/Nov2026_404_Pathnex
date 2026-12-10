@@ -1,0 +1,4 @@
+2 Hours Morning Session on AWS
+1 Hour understand the day 9 code and practice it
+3 Hours Watch Kubernetes Video
+30 Min Evening Session
