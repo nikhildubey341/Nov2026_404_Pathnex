@@ -1,0 +1,5 @@
+2 Hours Morning Session on AWS
+1 Hour understand the day 10 code and practice it
+1 Hours Practice Kubernetes 
+3 Hours watch video on Helm
+30 Min Evening Session
