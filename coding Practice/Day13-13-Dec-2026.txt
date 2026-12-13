@@ -1,0 +1,143 @@
+Day 13 - Advanced Automation with CloudFormation and CI/CD
+# Ansible - Multi-Node Nginx Setup
+- name: Setup Nginx on multiple nodes           # name (play) = a label for the whole job
+  hosts: all                                    # hosts: all = run on every server in the inventory file
+  become: yes                                   # become: yes = run as admin (sudo)
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Install nginx                       # name (task) = a label for one step
+      yum:                                      # yum = package manager used to install software
+        name: nginx                             # name (module) = the package to install
+        state: present                          # state: present = make sure it is installed
+
+    - name: Start nginx service
+      service:                                  # service = module that controls background services
+        name: nginx                             # name (service module) = the service to manage
+        state: started                          # state: started = make sure the service is running now
+        enabled: yes                            # enabled: yes = start the service automatically after reboot
+
+# Terraform - Create IAM Users and Policies
+resource "aws_iam_user" "example_user" {        # resource = a thing Terraform creates (type + my own nickname)
+  name = "pathnex_user"                         # name (IAM user) = the name of the user
+}
+
+resource "aws_iam_policy" "example_policy" {
+  name        = "pathnex-policy"                # name (IAM policy) = the name of the policy
+  description = "Policy for Pathnex application"   # description = a short note about the group
+  policy      = jsonencode({                    # policy = the permission rules of the policy | jsonencode = converts the data into JSON format
+    Version = "2012-10-17"                      # Version = the policy language version
+    Statement = [                               # Statement = the list of permission rules
+      {
+        Action = "s3:ListBucket"                # Action = what is allowed
+        Effect = "Allow"                        # Effect = Allow or Deny the action
+        Resource = "arn:aws:s3:::pathnex-bucket"   # Resource (IAM) = the AWS item the rule applies to
+      },
+    ]
+  })
+}
+
+# Kubernetes - Deploy Nginx with ConfigMap and Secrets
+apiVersion: v1                                  # apiVersion = which Kubernetes API version this object uses
+kind: ConfigMap                                 # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: nginx-config                            # name (Kubernetes) = the name of this object
+data:                                           # data = the key-value data stored in the object
+  nginx.conf: |                                 # nginx.conf = the file name inside the ConfigMap | | = keeps the next lines as plain text
+    server {                                    # server = defines one website in nginx
+      listen 80;                                # listen = the port nginx listens on
+      server_name localhost;                    # server_name = the website name nginx answers to
+      location / {                              # location = rules for a URL path (/ = the main path)
+        root   /usr/share/nginx/html;           # root = the folder that holds the web files
+        index  index.html index.htm;            # index = the default file to show
+      }
+    }
+
+---                                             # --- = separates two objects in one file
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nginx-secret
+type: Opaque                                    # type (Secret) = the kind of secret (Opaque = general purpose)
+data:
+  password: cGF0aG5leHBhc3M=                    # password = the secret value, stored in base64 form
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pathnex-nginx
+spec:                                           # spec = the desired setup of this object
+  replicas: 2                                   # replicas = how many pods should always be running
+  selector:                                     # selector = how it finds the pods that belong to it
+    matchLabels:                                # matchLabels = pods with this label belong to it
+      app: pathnex-nginx
+  template:                                     # template = the blueprint used to create each pod
+    metadata:
+      labels:                                   # labels = tags attached to the pod (must match the selector)
+        app: pathnex-nginx
+    spec:
+      containers:                               # containers = the list of containers inside the pod
+        - name: nginx                           # name (container) = the name of the container inside the pod
+          image: nginx                          # image = the Docker image to run
+          volumeMounts:                         # volumeMounts = where a volume is attached inside the container
+            - mountPath: /etc/nginx/nginx.conf  # mountPath = the folder inside the container where the volume appears
+              name: nginx-config                # name (volume mount) = the volume to attach
+              subPath: nginx.conf               # subPath = mounts only one file from the volume
+      volumes:                                  # volumes = the list of storage volumes for the pod
+        - name: nginx-config                    # name (volume) = the name of the volume
+          configMap:                            # configMap = uses a ConfigMap as the volume source
+            name: nginx-config                  # name (configMap) = the name of the ConfigMap to use
+        - name: nginx-secret
+          secret:                               # secret = uses a Secret as the volume source
+            secretName: nginx-secret            # secretName = the name of the Secret to use
+
+# Jenkinsfile - Multi-Branch Pipeline with Docker Build
+pipeline {                                      # pipeline = the whole CI/CD process
+    agent any                                   # agent any = run on any available machine
+    stages {                                    # stages (Jenkins) = the list of phases
+        stage('Build') {                        # stage (Jenkins) = one phase
+            steps {                             # steps = the commands to run in a stage
+                script {                        # script (Jenkins) = a block that allows full Groovy code
+                    docker.build('pathnex-app') # docker.build = builds a Docker image
+                }
+            }
+        }
+        stage('Deploy') {
+            steps {
+                script {
+                    kubectl apply -f kubernetes/deployment.yaml   # kubectl apply -f = creates or updates objects from a file
+                }
+            }
+        }
+    }
+}
+
+# GitLab CI/CD - Advanced Deployment with Helm
+stages:                                         # stages (GitLab) = the order in which jobs run
+  - build                                       # build = the stage that builds
+  - push                                        # push = the stage that uploads
+  - deploy                                      # deploy = the stage that releases
+
+build:                                          # job name = a job GitLab runs
+  stage: build                                  # stage: = the stage this job belongs to
+  script:                                       # script (GitLab) = the commands the job runs
+    - docker build -t pathnex-web-app .         # docker build = builds an image from the Dockerfile | -t = gives the image a name (tag) | . = the current folder
+
+push:
+  stage: push
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"   # docker login = logs in to a registry | -u = user name | -p = password | $CI_... = a saved variable from GitLab
+    - docker push pathnex-web-app               # docker push = uploads an image to the registry
+
+deploy:
+  stage: deploy
+  script:
+    - helm repo add pathnex https://charts.pathnex.com   # helm repo add = adds a chart store (repository) to Helm | pathnex = the name given to the repository
+    - helm install pathnex-nginx pathnex/nginx-ingress   # helm install = installs a chart as a named release | pathnex-nginx = the release name | pathnex/nginx-ingress = the chart to install
+
+
+
+# Docker
+# COPY vs ADD
+FROM ubuntu                                     # FROM = the base image to start from
+COPY pathnex-file.txt /opt/pathnex/files/       # COPY = copies a file from my computer into the image
+ADD pathnex.tar.gz /opt/pathnex/extracted/      # ADD = copies a file into the image and unpacks it if it is an archive
