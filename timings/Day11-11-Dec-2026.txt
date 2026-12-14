@@ -1,0 +1,5 @@
+3.5 Hours Morning Session on Docker
+1 Hour understand the day 11 code and practice it
+1 Hours Practice on Docker 
+3 Hours watch video on Helm again
+45 Min Evening Session
