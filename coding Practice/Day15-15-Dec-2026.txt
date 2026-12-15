@@ -1,0 +1,106 @@
+Day 15 - Automation with Terraform, Ansible, and CI/CD Pipelines
+# Ansible - Deploy a Web Application to Multiple Hosts
+- name: Deploy web application to multiple hosts   # name (play) = a label for the whole job
+  hosts: all                                       # hosts: all = run on every server in the inventory file
+  become: yes                                      # become: yes = run as admin (sudo)
+  tasks:                                           # tasks = the list of steps to run in order
+    - name: Copy web app files                     # name (task) = a label for one step
+      copy:                                        # copy (Ansible) = module that copies a file to the server
+        src: /path/to/web/app/                     # src = the source file
+        dest: /var/www/html/                       # dest = where the file is saved on the server
+    - name: Start web app service
+      service:                                     # service = module that controls background services
+        name: apache2                              # name (service module) = the service to manage
+        state: started                             # state: started = make sure the service is running now
+        enabled: yes                               # enabled: yes = start the service automatically after reboot
+		
+# Terraform - Create EC2 with ALB (Application Load Balancer)
+resource "aws_lb" "pathnex_lb" {                   # resource = a thing Terraform creates (type + my own nickname)
+  name               = "pathnex-lb"                # name (load balancer) = the name of the load balancer
+  internal           = false                       # internal = true keeps it private, false makes it public
+  load_balancer_type = "application"               # load_balancer_type = the kind of load balancer (application = works with web traffic)
+  security_groups    = [aws_security_group.allow_ssh_http.id]   # security_groups = the security groups attached to the server
+  subnets            = [aws_subnet.public.id]      # subnets = the subnets the load balancer is placed in
+}
+
+resource "aws_instance" "pathnex_ec2" {
+  ami             = "ami-0abcd1234abcd1234"        # ami = the OS image used to create the server
+  instance_type   = "t2.micro"                     # instance_type = the size of the server (CPU and RAM)
+  security_groups = [aws_security_group.allow_ssh_http.name]
+
+  tags = {                                         # tags = labels used to find and organise the server
+    Name = "Pathnex-EC2"                           # Name = the name shown in the AWS console
+  }
+}
+
+# Kubernetes - Helm Chart for Redis with Persistence
+helm install pathnex-redis bitnami/redis --set persistence.enabled=true --set persistence.size=8Gi   # helm install = installs a chart as a named release | pathnex-redis = the release name | bitnami/redis = the chart to install | --set = changes a chart setting | persistence.enabled=true = keeps the data after restart | persistence.size=8Gi = the storage size (8Gi = about 8 GB)
+
+# Jenkinsfile - Multi-Environment Deployment
+pipeline {                                         # pipeline = the whole CI/CD process
+    agent any                                      # agent any = run on any available machine
+    environment {                                  # environment = variables available to the whole pipeline
+        IMAGE_NAME = 'pathnex-web-app'             # IMAGE_NAME = a variable that holds the image name
+        DEPLOY_ENV = 'production'                  # DEPLOY_ENV = a variable that holds the target environment
+    }
+    stages {                                       # stages (Jenkins) = the list of phases
+        stage('Build') {                           # stage (Jenkins) = one phase
+            steps {                                # steps = the commands to run in a stage
+                echo 'Building Docker image...'    # echo = prints the given text on the screen
+                docker.build("${env.IMAGE_NAME}")  # docker.build = builds a Docker image | "${env.IMAGE_NAME}" = the value of the IMAGE_NAME variable
+            }
+        }
+        stage('Test') {
+            steps {
+                echo 'Running tests...'
+            }
+        }
+        stage('Deploy to Kubernetes') {
+            steps {
+                script {                           # script (Jenkins) = a block that allows full Groovy code
+                    if (env.DEPLOY_ENV == 'production') {   # if = checks a condition | env.DEPLOY_ENV = the value of the DEPLOY_ENV variable | == = checks if two values are equal
+                        sh 'kubectl apply -f kubernetes/prod-deployment.yaml'   # sh = runs a shell command | kubectl apply -f = creates or updates objects from a file
+                    } else {                       # else = runs when the condition is false
+                        sh 'kubectl apply -f kubernetes/dev-deployment.yaml'
+                    }
+                }
+            }
+        }
+    }
+}
+
+# GitLab CI/CD - Environment-Specific Deployments
+stages:                                            # stages (GitLab) = the order in which jobs run
+  - build                                          # build = the stage that builds
+  - push                                           # push = the stage that uploads
+  - deploy                                         # deploy = the stage that releases
+
+build:                                             # job name = a job GitLab runs
+  stage: build                                     # stage: = the stage this job belongs to
+  script:                                          # script (GitLab) = the commands the job runs
+    - docker build -t pathnex-web-app .            # docker build = builds an image from the Dockerfile | -t = gives the image a name (tag) | . = the current folder
+
+push:
+  stage: push
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"   # docker login = logs in to a registry | -u = user name | -p = password | $CI_... = a saved variable from GitLab
+    - docker push pathnex-web-app                  # docker push = uploads an image to the registry
+
+deploy:
+  stage: deploy
+  script:
+    - |                                            # | = keeps the next lines as plain text
+      if [ "$CI_COMMIT_REF_NAME" == "main" ]; then # $CI_COMMIT_REF_NAME = the branch name GitLab is running | if [ ] = checks a condition (shell)
+        kubectl apply -f kubernetes/prod-deployment.yaml   # kubectl apply -f = creates or updates objects from a file
+      else                                         # else = runs when the condition is false
+        kubectl apply -f kubernetes/dev-deployment.yaml
+      fi                                           # fi = ends the if
+
+
+# Docker
+# Multi RUN Commands
+FROM ubuntu                                        # FROM = the base image to start from
+RUN apt update && \                                # RUN = runs a command while the image is being built | apt update = refreshes the list of available packages | && = run next if first worked | \ = continues the command on the next line
+    apt install curl -y && \                       # apt install -y = installs a package without asking | curl = a tool to transfer data from web addresses
+    apt install vim -y                             # vim = a text editor for the terminal
+CMD ["echo", "Hello Pathnex"]                      # CMD = the default command that runs when the container starts | echo = prints the given text on the screen
