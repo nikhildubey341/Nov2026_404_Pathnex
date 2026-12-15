@@ -1,0 +1,5 @@
+2 Hours Morning Session on Kubernetes
+1 Hour understand the day 14 code and practice it
+2 Hours Practice on Kubernetes 
+4 Hours watch videos on Kubernetes 
+30 Min Evening Session

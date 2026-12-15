@@ -1,0 +1,108 @@
+# Day 14 - Kubernetes Advanced Concepts & Multi-Environment Deployments
+
+# Ansible - Setup Nginx with Reverse Proxy
+
+- name: Setup Nginx with Reverse Proxy          # name (play) = a label for the whole job
+  hosts: all                                    # hosts: all = run on every server in the inventory file
+  become: yes                                   # become: yes = run as admin (sudo)
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Install nginx                       # name (task) = a label for one step
+      yum:                                      # yum = package manager used to install software
+        name: nginx                             # name (module) = the package to install
+        state: present                          # state: present = make sure it is installed
+    - name: Configure nginx as reverse proxy
+      template:                                 # template = copies a config file to the server
+        src: reverse-proxy.conf.j2              # src = the source file
+        dest: /etc/nginx/conf.d/reverse-proxy.conf   # dest = where the file is saved on the server
+    - name: Restart nginx service
+      service:                                  # service = module that controls background services
+        name: nginx                             # name (service module) = the service to manage
+        state: restarted                        # state: restarted = stop the service and start it again
+        enabled: yes                            # enabled: yes = start the service automatically after reboot
+		
+# Terraform - Create S3 Bucket with Versioning and Logging
+resource "aws_s3_bucket" "pathnex_bucket" {     # resource = a thing Terraform creates (type + my own nickname)
+  bucket = "pathnex-bucket"                     # bucket = the name of the S3 bucket
+  versioning {                                  # versioning = keeps old versions of every file
+    enabled = true                              # enabled = turns the feature on (true) or off (false)
+  }
+
+  logging {                                     # logging = saves access logs of the bucket
+    target_bucket = "pathnex-log-bucket"        # target_bucket = the bucket where the logs are saved
+    target_prefix = "logs/"                     # target_prefix = the folder name added in front of log files
+  }
+}
+
+# Kubernetes - Ingress with Nginx Controller
+apiVersion: networking.k8s.io/v1                # apiVersion = which Kubernetes API version this object uses
+kind: Ingress                                   # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: pathnex-ingress                         # name (Kubernetes) = the name of this object
+  annotations:                                  # annotations = extra settings added to the object
+    nginx.ingress.kubernetes.io/rewrite-target: /   # rewrite-target = the path sent to the app (/ = the main path)
+spec:                                           # spec = the desired setup of this object
+  rules:                                        # rules = the list of traffic routing rules
+    - host: pathnex.local                       # host = the website name this rule applies to
+      http:                                     # http = the rules for web traffic
+        paths:                                  # paths = the list of URL paths to match
+        - path: /                               # path (Ingress) = the URL path to match
+          pathType: Prefix                      # pathType = how the path is matched (Prefix = starts with)
+          backend:                              # backend = where the traffic is sent
+            service:                            # service (Ingress) = the Kubernetes service that gets the traffic
+              name: pathnex-service             # name (backend service) = the name of the service
+              port:                             # port (backend) = the port of the service
+                number: 80                      # number = the port number
+
+# Jenkinsfile - Build, Test, and Deploy with Stages
+pipeline {                                      # pipeline = the whole CI/CD process
+    agent any                                   # agent any = run on any available machine
+    stages {                                    # stages (Jenkins) = the list of phases
+        stage('Build') {                        # stage (Jenkins) = one phase
+            steps {                             # steps = the commands to run in a stage
+                echo 'Building Docker image...' # echo = prints the given text on the screen
+                docker.build('pathnex-web-app') # docker.build = builds a Docker image
+            }
+        }
+        stage('Test') {
+            steps {
+                echo 'Running tests...'
+            }
+        }
+        stage('Deploy to Kubernetes') {
+            steps {
+                script {                        # script (Jenkins) = a block that allows full Groovy code
+                    sh 'kubectl apply -f kubernetes/deployment.yaml'   # sh = runs a shell command | kubectl apply -f = creates or updates objects from a file
+                }
+            }
+        }
+    }
+}
+
+# GitLab CI/CD - Multi-Stage Deployment with Helm
+stages:                                         # stages (GitLab) = the order in which jobs run
+  - build                                       # build = the stage that builds
+  - push                                        # push = the stage that uploads
+  - deploy                                      # deploy = the stage that releases
+
+build:                                          # job name = a job GitLab runs
+  stage: build                                  # stage: = the stage this job belongs to
+  script:                                       # script (GitLab) = the commands the job runs
+    - docker build -t pathnex-web-app .         # docker build = builds an image from the Dockerfile | -t = gives the image a name (tag) | . = the current folder
+
+push:
+  stage: push
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"   # docker login = logs in to a registry | -u = user name | -p = password | $CI_... = a saved variable from GitLab
+    - docker push pathnex-web-app               # docker push = uploads an image to the registry
+
+deploy:
+  stage: deploy
+  script:
+    - helm upgrade --install pathnex-nginx pathnex/nginx-ingress   # helm upgrade --install = upgrades the release, or installs it if it is missing | pathnex-nginx = the release name | pathnex/nginx-ingress = the chart to install
+
+
+# Docker
+# CMD vs ENTRYPOINT
+FROM ubuntu                                     # FROM = the base image to start from
+ENTRYPOINT ["echo"]                             # ENTRYPOINT = the fixed command that always runs when the container starts
+CMD ["Hello Pathnex"]                           # CMD = the default command that runs when the container starts
