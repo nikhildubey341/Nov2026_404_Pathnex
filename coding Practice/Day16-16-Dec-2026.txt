@@ -1,0 +1,150 @@
+Day 16 - Advanced CloudFormation & Multi-Region Deployments
+
+# Ansible - Create and Start EC2 Instances
+- name: Create EC2 instances                       # name (play) = a label for the whole job
+  hosts: localhost                                 # hosts: localhost = run only on the machine running Ansible
+  become: yes                                      # become: yes = run as admin (sudo)
+  tasks:                                           # tasks = the list of steps to run in order
+    - name: Launch EC2 instance in us-east-1       # name (task) = a label for one step
+      ec2_instance:                                # ec2_instance = module that manages AWS EC2 servers
+        name: pathnex-ec2-us-east-1                # name (ec2_instance module) = the name of the server
+        key_name: pathnex-key                      # key_name = the key pair used to log in to the server
+        region: us-east-1                          # region = the data center location to use
+        instance_type: t2.micro                    # instance_type = the size of the server (CPU and RAM)
+        image: ami-0abcd1234abcd1234               # image (ec2_instance) = the OS image used to create the server
+        wait: yes                                  # wait: yes = wait until the server is ready
+    - name: Launch EC2 instance in us-west-1
+      ec2_instance:
+        name: pathnex-ec2-us-west-1
+        key_name: pathnex-key
+        region: us-west-1
+        instance_type: t2.micro
+        image: ami-0abcd1234abcd1234
+        wait: yes
+		
+# Terraform - Multi-Region VPC with EC2
+resource "aws_vpc" "us_east_vpc" {                 # resource = a thing Terraform creates (type + my own nickname)
+  cidr_block = "10.0.0.0/16"                       # cidr_block = the IP address range of the network
+  region     = "us-east-1"                         # region = the data center location to use
+}
+
+resource "aws_vpc" "us_west_vpc" {
+  cidr_block = "10.1.0.0/16"
+  region     = "us-west-1"
+}
+
+resource "aws_instance" "pathnex_ec2_us_east" {
+  ami           = "ami-0abcd1234abcd1234"          # ami = the OS image used to create the server
+  instance_type = "t2.micro"
+  region        = "us-east-1"
+}
+
+resource "aws_instance" "pathnex_ec2_us_west" {
+  ami           = "ami-0abcd1234abcd1234"
+  instance_type = "t2.micro"
+  region        = "us-west-1"
+}
+🔹 Kubernetes — Multi-Cluster Deployment with Federation
+apiVersion: apps/v1                                # apiVersion = which Kubernetes API version this object uses
+kind: Deployment                                   # kind = the type of object to create
+metadata:                                          # metadata = information that identifies this object
+  name: pathnex-deployment                         # name (Kubernetes) = the name of this object
+  labels:                                          # labels = tags attached to the pod (must match the selector)
+    app: pathnex-app
+spec:                                              # spec = the desired setup of this object
+  replicas: 2                                      # replicas = how many pods should always be running
+  selector:                                        # selector = how it finds the pods that belong to it
+    matchLabels:                                   # matchLabels = pods with this label belong to it
+      app: pathnex-app
+  template:                                        # template = the blueprint used to create each pod
+    metadata:
+      labels:
+        app: pathnex-app
+    spec:
+      containers:                                  # containers = the list of containers inside the pod
+        - name: nginx                              # name (container) = the name of the container inside the pod
+          image: nginx                             # image = the Docker image to run
+          ports:                                   # ports = the list of ports the container uses
+            - containerPort: 80                    # containerPort = the port the app listens on inside the container
+
+---                                                # --- = separates two objects in one file
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: pathnex-service
+spec:
+  selector:
+    app: pathnex-app
+  ports:
+    - protocol: TCP                                # protocol = the type of traffic
+      port: 80                                     # port = the port the service listens on
+	  
+# Jenkinsfile - Deploy to Multi-Cluster Environments
+pipeline {                                         # pipeline = the whole CI/CD process
+    agent any                                      # agent any = run on any available machine
+    stages {                                       # stages (Jenkins) = the list of phases
+        stage('Build') {                           # stage (Jenkins) = one phase
+            steps {                                # steps = the commands to run in a stage
+                echo 'Building Docker image...'    # echo = prints the given text on the screen
+                docker.build('pathnex-web-app')    # docker.build = builds a Docker image
+            }
+        }
+        stage('Test') {
+            steps {
+                echo 'Running tests...'
+            }
+        }
+        stage('Deploy to Kubernetes') {
+            steps {
+                script {                           # script (Jenkins) = a block that allows full Groovy code
+                    if (env.CLUSTER == 'us-east') {   # if = checks a condition | env.CLUSTER = the value of the CLUSTER variable | == = checks if two values are equal
+                        sh 'kubectl --context=us-east apply -f kubernetes/deployment.yaml'   # sh = runs a shell command | kubectl apply -f = creates or updates objects from a file | --context = picks which cluster to use
+                    } else {                       # else = runs when the condition is false
+                        sh 'kubectl --context=us-west apply -f kubernetes/deployment.yaml'
+                    }
+                }
+            }
+        }
+    }
+}
+
+# GitLab CI/CD - Multi-Region Deployment with Kubernetes
+stages:                                            # stages (GitLab) = the order in which jobs run
+  - build                                          # build = the stage that builds
+  - push                                           # push = the stage that uploads
+  - deploy                                         # deploy = the stage that releases
+
+build:                                             # job name = a job GitLab runs
+  stage: build                                     # stage: = the stage this job belongs to
+  script:                                          # script (GitLab) = the commands the job runs
+    - docker build -t pathnex-web-app .            # docker build = builds an image from the Dockerfile | -t = gives the image a name (tag) | . = the current folder
+
+push:
+  stage: push
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"   # docker login = logs in to a registry | -u = user name | -p = password | $CI_... = a saved variable from GitLab
+    - docker push pathnex-web-app                  # docker push = uploads an image to the registry
+
+deploy:
+  stage: deploy
+  script:
+    - |                                            # | = keeps the next lines as plain text
+      if [ "$CI_COMMIT_REF_NAME" == "main" ]; then # $CI_COMMIT_REF_NAME = the branch name GitLab is running | if [ ] = checks a condition (shell)
+        kubectl --context=us-east apply -f kubernetes/prod-deployment.yaml   # kubectl apply -f = creates or updates objects from a file | --context = picks which cluster to use
+      else                                         # else = runs when the condition is false
+        kubectl --context=us-west apply -f kubernetes/dev-deployment.yaml
+      fi                                           # fi = ends the if
+
+
+# Docker
+# Shell Script Execution
+#!/bin/bash
+echo "Hello Pathnex"
+
+# Docker File
+FROM ubuntu                                        # FROM = the base image to start from
+WORKDIR /opt/pathnex/scripts                       # WORKDIR = sets the working folder inside the image
+COPY start.sh /opt/pathnex/scripts/                # COPY = copies a file from my computer into the image
+RUN chmod +x /opt/pathnex/scripts/start.sh         # RUN = runs a command while the image is being built | chmod +x = makes a file runnable
+CMD ["/opt/pathnex/scripts/start.sh"]              # CMD = the default command that runs when the container starts
