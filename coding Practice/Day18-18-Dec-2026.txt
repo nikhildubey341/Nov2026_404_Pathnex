@@ -1,0 +1,134 @@
+# Day 18 - High Availability, Multi-Region, and Auto-scaling
+
+# Ansible - Configure HAProxy for Load Balancing
+
+- name: Setup HAProxy Load Balancer             # name (play) = a label for the whole job
+  hosts: all                                    # hosts: all = run on every server in the inventory file
+  become: yes                                   # become: yes = run as admin (sudo)
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Install HAProxy                     # name (task) = a label for one step
+      yum:                                      # yum = package manager used to install software
+        name: haproxy                           # name (module) = the package to install
+        state: present                          # state: present = make sure it is installed
+    - name: Configure HAProxy
+      template:                                 # template = copies a config file to the server
+        src: haproxy.cfg.j2                     # src = the source file
+        dest: /etc/haproxy/haproxy.cfg          # dest = where the file is saved on the server
+    - name: Start HAProxy service
+      service:                                  # service = module that controls background services
+        name: haproxy                           # name (service module) = the service to manage
+        state: started                          # state: started = make sure the service is running now
+        enabled: yes                            # enabled: yes = start the service automatically after reboot
+
+# Terraform - Multi-Region Auto-scaling Group with ALB
+resource "aws_lb" "pathnex_lb" {                # resource = a thing Terraform creates (type + my own nickname)
+  name               = "pathnex-lb"             # name (load balancer) = the name of the load balancer
+  internal           = false                    # internal = true keeps it private, false makes it public
+  load_balancer_type = "application"            # load_balancer_type = the kind of load balancer (application = works with web traffic)
+  security_groups    = [aws_security_group.allow_ssh_http.id]   # security_groups = the security groups attached to the server
+  subnets            = [aws_subnet.public.id, aws_subnet.public2.id]   # subnets = the subnets the load balancer is placed in
+}
+
+resource "aws_autoscaling_group" "pathnex_asg" {
+  desired_capacity     = 3                      # desired_capacity = how many servers to run normally
+  max_size             = 5                      # max_size = the most servers allowed
+  min_size             = 2                      # min_size = the fewest servers allowed
+  vpc_zone_identifier  = [aws_subnet.public.id, aws_subnet.public2.id]   # vpc_zone_identifier = the subnets where servers are placed
+  launch_configuration = aws_launch_configuration.pathnex_config.id      # launch_configuration = the template used to create servers
+}
+
+# Kubernetes - Horizontal Pod Autoscaler with Multiple Replicas
+apiVersion: apps/v1                             # apiVersion = which Kubernetes API version this object uses
+kind: Deployment                                # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: pathnex-web-app                         # name (Kubernetes) = the name of this object
+spec:                                           # spec = the desired setup of this object
+  replicas: 3                                   # replicas = how many pods should always be running
+  selector:                                     # selector = how it finds the pods that belong to it
+    matchLabels:                                # matchLabels = pods with this label belong to it
+      app: pathnex-web-app
+  template:                                     # template = the blueprint used to create each pod
+    metadata:
+      labels:                                   # labels = tags attached to the pod (must match the selector)
+        app: pathnex-web-app
+    spec:
+      containers:                               # containers = the list of containers inside the pod
+        - name: nginx                           # name (container) = the name of the container inside the pod
+          image: nginx                          # image = the Docker image to run
+          ports:                                # ports = the list of ports the container uses
+            - containerPort: 80                 # containerPort = the port the app listens on inside the container
+---                                             # --- = separates two objects in one file
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: pathnex-web-app-hpa
+spec:
+  scaleTargetRef:                               # scaleTargetRef = the object to scale
+    apiVersion: apps/v1
+    kind: Deployment
+    name: pathnex-web-app                       # name (scale target) = the name of the object to scale
+  minReplicas: 2                                # minReplicas = the fewest pods allowed
+  maxReplicas: 10                               # maxReplicas = the most pods allowed
+  targetCPUUtilizationPercentage: 80            # targetCPUUtilizationPercentage = the CPU usage % that triggers scaling
+
+# Jenkinsfile - Blue-Green Deployment Strategy
+pipeline {                                      # pipeline = the whole CI/CD process
+    agent any                                   # agent any = run on any available machine
+    stages {                                    # stages (Jenkins) = the list of phases
+        stage('Build') {                        # stage (Jenkins) = one phase
+            steps {                             # steps = the commands to run in a stage
+                echo 'Building Docker image...' # echo = prints the given text on the screen
+                docker.build('pathnex-web-app') # docker.build = builds a Docker image
+            }
+        }
+        stage('Test') {
+            steps {
+                echo 'Running tests...'
+            }
+        }
+        stage('Blue-Green Deployment') {
+            steps {
+                script {                        # script (Jenkins) = a block that allows full Groovy code
+                    sh 'kubectl apply -f kubernetes/blue-deployment.yaml'   # sh = runs a shell command | kubectl apply -f = creates or updates objects from a file
+                    sh 'kubectl apply -f kubernetes/green-deployment.yaml'
+                    sh 'kubectl rollout status deployment/blue-deployment'  # kubectl rollout status = waits and shows if the update finished
+                    sh 'kubectl rollout status deployment/green-deployment'
+                }
+            }
+        }
+    }
+}
+
+# GitLab CI/CD - Blue-Green Deployment with Kubernetes
+stages:                                         # stages (GitLab) = the order in which jobs run
+  - build                                       # build = the stage that builds
+  - push                                        # push = the stage that uploads
+  - deploy                                      # deploy = the stage that releases
+
+build:                                          # job name = a job GitLab runs
+  stage: build                                  # stage: = the stage this job belongs to
+  script:                                       # script (GitLab) = the commands the job runs
+    - docker build -t pathnex-web-app .         # docker build = builds an image from the Dockerfile | -t = gives the image a name (tag) | . = the current folder
+
+push:
+  stage: push
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"   # docker login = logs in to a registry | -u = user name | -p = password | $CI_... = a saved variable from GitLab
+    - docker push pathnex-web-app               # docker push = uploads an image to the registry
+
+deploy:
+  stage: deploy
+  script:
+    - kubectl apply -f kubernetes/blue-deployment.yaml    # kubectl apply -f = creates or updates objects from a file
+    - kubectl apply -f kubernetes/green-deployment.yaml
+    - kubectl rollout status deployment/blue-deployment   # kubectl rollout status = waits and shows if the update finished
+    - kubectl rollout status deployment/green-deployment
+
+
+
+# Docker
+# Redis Container
+docker run -d --name pathnex-redis redis        # docker run = create and start a container from an image | -d = runs the container in the background | --name = gives the container a name
+
+# Real Path
+/data                                           # /data = the folder where Redis stores its data
