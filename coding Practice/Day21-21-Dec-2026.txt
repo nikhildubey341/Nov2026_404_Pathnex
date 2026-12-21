@@ -1,0 +1,117 @@
+Day 21 - Disaster Recovery and Backup Strategies
+
+# Ansible - Backup and Restore Files
+
+- name: Backup and Restore Files                # name (play) = a label for the whole job
+  hosts: all                                    # hosts: all = run on every server in the inventory file
+  become: yes                                   # become: yes = run as admin (sudo)
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Create backup of /etc directory     # name (task) = a label for one step
+      command: tar -czvf /tmp/etc-backup.tar.gz /etc   # command = module that runs a command on the server | tar = packs files into one archive | -czvf = create, compress, show progress, and name the file
+    - name: Copy backup to remote server
+      copy:                                     # copy (Ansible) = module that copies a file to the server
+        src: /tmp/etc-backup.tar.gz             # src = the source file
+        dest: /tmp/etc-backup.tar.gz            # dest = where the file is saved on the server
+    - name: Restore backup from remote server
+      command: tar -xzvf /tmp/etc-backup.tar.gz -C /   # -xzvf = extract, decompress, show progress, and name the file | -C = the folder to extract into
+
+# Terraform - Create S3 Bucket with Cross-Region Replication
+resource "aws_s3_bucket" "pathnex_bucket" {     # resource = a thing Terraform creates (type + my own nickname)
+  bucket = "pathnex-backup-bucket"              # bucket = the name of the S3 bucket
+  region = "us-east-1"                          # region = the data center location to use
+
+  versioning {                                  # versioning = keeps old versions of every file
+    enabled = true                              # enabled = turns the feature on (true) or off (false)
+  }
+}
+
+resource "aws_s3_bucket" "pathnex_backup_bucket_eu" {
+  bucket = "pathnex-backup-bucket-eu"
+  region = "eu-west-1"
+
+  versioning {
+    enabled = true
+  }
+}
+
+resource "aws_s3_bucket_object" "pathnex_backup_file" {
+  bucket = aws_s3_bucket.pathnex_bucket.bucket  # bucket (object) = the bucket where the file is stored
+  key    = "backup.tar.gz"                      # key = the file name inside the bucket
+  source = "pathnex-backup.tar.gz"              # source (S3 object) = the local file to upload
+}
+
+# Kubernetes - Disaster Recovery with Persistent Volumes
+apiVersion: apps/v1                             # apiVersion = which Kubernetes API version this object uses
+kind: StatefulSet                               # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: pathnex-statefulset                     # name (Kubernetes) = the name of this object
+spec:                                           # spec = the desired setup of this object
+  serviceName: "pathnex"                        # serviceName = the service that gives the pods their network name
+  replicas: 3                                   # replicas = how many pods should always be running
+  selector:                                     # selector = how it finds the pods that belong to it
+    matchLabels:                                # matchLabels = pods with this label belong to it
+      app: pathnex
+  template:                                     # template = the blueprint used to create each pod
+    metadata:
+      labels:                                   # labels = tags attached to the pod (must match the selector)
+        app: pathnex
+    spec:
+      containers:                               # containers = the list of containers inside the pod
+        - name: nginx                           # name (container) = the name of the container inside the pod
+          image: nginx                          # image = the Docker image to run
+          volumeMounts:                         # volumeMounts = where a volume is attached inside the container
+            - mountPath: /usr/share/nginx/html  # mountPath = the folder inside the container where the volume appears
+              name: web-content                 # name (volume mount) = the volume to attach
+  volumeClaimTemplates:                         # volumeClaimTemplates = a template that creates storage for each pod
+  - metadata:
+      name: web-content                         # name (volume claim) = the name of the storage claim
+    spec:
+      accessModes: [ "ReadWriteOnce" ]          # accessModes = how the storage can be used | ReadWriteOnce = one node can read and write
+      resources:                                # resources = the amount of storage asked for
+        requests:                               # requests = the minimum asked for
+          storage: 5Gi                          # storage = the storage size (1Gi = about 1 GB)
+
+# Jenkinsfile - Backup Strategy for Jenkins Workspace
+pipeline {                                      # pipeline = the whole CI/CD process
+    agent any                                   # agent any = run on any available machine
+    stages {                                    # stages (Jenkins) = the list of phases
+        stage('Backup') {                       # stage (Jenkins) = one phase
+            steps {                             # steps = the commands to run in a stage
+                echo 'Backing up Jenkins workspace...'   # echo = prints the given text on the screen
+                sh 'tar -czvf /tmp/jenkins-backup.tar.gz ${WORKSPACE}'   # sh = runs a shell command | ${WORKSPACE} = the folder where Jenkins runs the job
+            }
+        }
+        stage('Restore') {
+            steps {
+                echo 'Restoring Jenkins workspace...'
+                sh 'tar -xzvf /tmp/jenkins-backup.tar.gz -C ${WORKSPACE}'
+            }
+        }
+    }
+}
+
+# GitLab CI/CD - Backup and Restore Deployment Files
+stages:                                         # stages (GitLab) = the order in which jobs run
+  - backup                                      # backup = the stage that saves a copy of the files
+  - restore                                     # restore = the stage that brings the files back
+
+backup:                                         # job name = a job GitLab runs
+  stage: backup                                 # stage: = the stage this job belongs to
+  script:                                       # script (GitLab) = the commands the job runs
+    - tar -czvf /tmp/backup.tar.gz kubernetes/deployment.yaml
+
+restore:
+  stage: restore
+  script:
+    - tar -xzvf /tmp/backup.tar.gz -C kubernetes/
+
+
+# Docker
+# Docker Compose
+version: '3'                                    # version = the Docker Compose file format version
+services:                                       # services = the list of containers to run
+  web:                                          # web = the name of this service
+    image: nginx                                # image = the Docker image to run
+    container_name: pathnex-nginx               # container_name = the fixed name given to the container
+    ports:                                      # ports = the list of ports the container uses
+      - "80:80"                                 # "80:80" = host port 80 to container port 80
