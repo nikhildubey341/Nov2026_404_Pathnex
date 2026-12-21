@@ -1,0 +1,104 @@
+Day 20 - Security, Hardening, and Compliance
+
+# Ansible - Configure Firewall with iptables
+- name: Configure Firewall with iptables        # name (play) = a label for the whole job
+  hosts: all                                    # hosts: all = run on every server in the inventory file
+  become: yes                                   # become: yes = run as admin (sudo)
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Set default policies to drop all traffic   # name (task) = a label for one step
+      command: iptables -P INPUT DROP           # command = module that runs a command on the server | iptables -P INPUT DROP = blocks all incoming traffic by default
+    - name: Allow SSH and HTTP traffic
+      command: iptables -A INPUT -p tcp --dport 22 -j ACCEPT   # iptables -A INPUT = adds a rule for incoming traffic | -p tcp = for TCP traffic | --dport = the port number | -j ACCEPT = allow the traffic
+      command: iptables -A INPUT -p tcp --dport 80 -j ACCEPT
+    - name: Save iptables configuration
+      command: service iptables save            # service iptables save = saves the firewall rules so they stay after reboot
+
+# Terraform - Configure Security Groups for EC2
+resource "aws_security_group" "pathnex_sg" {   # resource = a thing Terraform creates (type + my own nickname)
+  name_prefix = "pathnex-sg-"                   # name_prefix = the start of the group name, AWS adds the rest
+  description = "Allow SSH and HTTP"            # description = a short note about the group
+
+  ingress {                                     # ingress = rule for incoming traffic
+    from_port   = 22                            # from_port = the first port
+    to_port     = 22                            # to_port = the last port
+    protocol    = "tcp"                         # protocol = the type of traffic
+    cidr_blocks = ["0.0.0.0/0"]                 # cidr_blocks = the allowed IP addresses
+  }
+
+  ingress {
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+# Kubernetes - RBAC Configuration for Access Control
+apiVersion: rbac.authorization.k8s.io/v1        # apiVersion = which Kubernetes API version this object uses
+kind: ClusterRoleBinding                        # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: pathnex-cluster-admin                   # name (Kubernetes) = the name of this object
+subjects:                                       # subjects = the users or groups that get the role
+  - kind: User                                  # kind (subject) = the type of subject (User = a person)
+    name: pathnex-user                          # name (subject) = the name of the user
+    apiGroup: rbac.authorization.k8s.io         # apiGroup = the API group the subject or role belongs to
+roleRef:                                        # roleRef = the role that is given to the subjects
+  kind: ClusterRole                             # kind (role) = the type of role (ClusterRole = works in the whole cluster)
+  name: cluster-admin                           # name (role) = the name of the role
+  apiGroup: rbac.authorization.k8s.io
+
+# Jenkinsfile - Secure Credentials Management
+pipeline {                                      # pipeline = the whole CI/CD process
+    agent any                                   # agent any = run on any available machine
+    environment {                               # environment = variables available to the whole pipeline
+        REGISTRY_PASSWORD = credentials('docker-registry-password')   # REGISTRY_PASSWORD = a variable that holds the registry password | credentials() = reads a saved secret from Jenkins
+    }
+    stages {                                    # stages (Jenkins) = the list of phases
+        stage('Build') {                        # stage (Jenkins) = one phase
+            steps {                             # steps = the commands to run in a stage
+                echo 'Building Docker image...' # echo = prints the given text on the screen
+                docker.build('pathnex-web-app') # docker.build = builds a Docker image
+            }
+        }
+        stage('Push') {
+            steps {
+                script {                        # script (Jenkins) = a block that allows full Groovy code
+                    docker.withRegistry('https://docker.io', 'docker-credentials') {   # docker.withRegistry = logs in to a registry using saved credentials
+                        docker.image('pathnex-web-app').push('latest')                 # docker.image().push = uploads the image with the given tag (latest)
+                    }
+                }
+            }
+        }
+    }
+}
+
+# GitLab CI/CD - Secure Deployment with Secrets Management
+stages:                                         # stages (GitLab) = the order in which jobs run
+  - build                                       # build = the stage that builds
+  - push                                        # push = the stage that uploads
+  - deploy                                      # deploy = the stage that releases
+
+build:                                          # job name = a job GitLab runs
+  stage: build                                  # stage: = the stage this job belongs to
+  script:                                       # script (GitLab) = the commands the job runs
+    - docker build -t pathnex-web-app .         # docker build = builds an image from the Dockerfile | -t = gives the image a name (tag) | . = the current folder
+
+push:
+  stage: push
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"   # docker login = logs in to a registry | -u = user name | -p = password | $CI_... = a saved variable from GitLab
+    - docker push pathnex-web-app               # docker push = uploads an image to the registry
+
+deploy:
+  stage: deploy
+  script:
+    - kubectl apply -f kubernetes/deployment.yaml   # kubectl apply -f = creates or updates objects from a file
+    - kubectl get pods --watch                  # kubectl get pods = lists the pods | --watch = keeps showing live changes
+
+
+
+# Docker
+# Docker Networking
+docker network create pathnex-network           # docker network create = creates a named network for containers
+docker run -dit --name c1 --network pathnex-network ubuntu   # docker run = create and start a container from an image | -dit = runs in the background with an open terminal | --name = gives the container a name | --network = connects the container to a network
+docker run -dit --name c2 --network pathnex-network ubuntu

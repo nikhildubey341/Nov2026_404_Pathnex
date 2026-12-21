@@ -1,0 +1,4 @@
+1 Hour understand the day 20 code and practice it
+3 Hours Practice on Kubernetes 
+5 Hours Watching Kubernetes video on youtube
+1.5 hr Evening Session on Networking
