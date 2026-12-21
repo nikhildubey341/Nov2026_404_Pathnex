@@ -1,0 +1,125 @@
+Day 19 - Advanced Monitoring, Logging, and Security
+# Ansible - Setup Prometheus for Monitoring
+- name: Install Prometheus for Monitoring       # name (play) = a label for the whole job
+  hosts: all                                    # hosts: all = run on every server in the inventory file
+  become: yes                                   # become: yes = run as admin (sudo)
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Install Prometheus dependencies     # name (task) = a label for one step
+      yum:                                      # yum = package manager used to install software
+        name:                                   # name (module) = the package to install
+          - prometheus
+          - prometheus-node-exporter
+        state: present                          # state: present = make sure it is installed
+    - name: Start Prometheus service
+      service:                                  # service = module that controls background services
+        name: prometheus                        # name (service module) = the service to manage
+        state: started                          # state: started = make sure the service is running now
+        enabled: yes                            # enabled: yes = start the service automatically after reboot
+
+# Terraform - Setup AWS CloudWatch for Monitoring
+resource "aws_cloudwatch_log_group" "pathnex_log_group" {   # resource = a thing Terraform creates (type + my own nickname)
+  name = "pathnex-log-group"                    # name (log group) = the name of the log group
+}
+
+resource "aws_cloudwatch_log_stream" "pathnex_log_stream" {
+  log_group_name = aws_cloudwatch_log_group.pathnex_log_group.name   # log_group_name = the log group this stream belongs to
+  name           = "pathnex-log-stream"         # name (log stream) = the name of the log stream
+}
+
+# Kubernetes - Deploy Fluentd for Logging
+apiVersion: apps/v1                             # apiVersion = which Kubernetes API version this object uses
+kind: Deployment                                # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: fluentd                                 # name (Kubernetes) = the name of this object
+spec:                                           # spec = the desired setup of this object
+  replicas: 1                                   # replicas = how many pods should always be running
+  selector:                                     # selector = how it finds the pods that belong to it
+    matchLabels:                                # matchLabels = pods with this label belong to it
+      app: fluentd
+  template:                                     # template = the blueprint used to create each pod
+    metadata:
+      labels:                                   # labels = tags attached to the pod (must match the selector)
+        app: fluentd
+    spec:
+      containers:                               # containers = the list of containers inside the pod
+        - name: fluentd                         # name (container) = the name of the container inside the pod
+          image: fluent/fluentd                 # image = the Docker image to run
+          ports:                                # ports = the list of ports the container uses
+            - containerPort: 24224              # containerPort = the port the app listens on inside the container
+---                                             # --- = separates two objects in one file
+apiVersion: v1
+kind: Service
+metadata:
+  name: fluentd
+spec:
+  selector:
+    app: fluentd
+  ports:
+    - protocol: TCP                             # protocol = the type of traffic
+      port: 24224                               # port = the port the service listens on
+
+# Jenkinsfile - Integrating Prometheus Monitoring in Pipeline
+pipeline {                                      # pipeline = the whole CI/CD process
+    agent any                                   # agent any = run on any available machine
+    stages {                                    # stages (Jenkins) = the list of phases
+        stage('Build') {                        # stage (Jenkins) = one phase
+            steps {                             # steps = the commands to run in a stage
+                echo 'Building Docker image...' # echo = prints the given text on the screen
+                docker.build('pathnex-web-app') # docker.build = builds a Docker image
+            }
+        }
+        stage('Test') {
+            steps {
+                echo 'Running tests...'
+            }
+        }
+        stage('Monitor Deployment') {
+            steps {
+                script {                        # script (Jenkins) = a block that allows full Groovy code
+                    sh 'kubectl apply -f kubernetes/deployment.yaml'   # sh = runs a shell command | kubectl apply -f = creates or updates objects from a file
+                    sh 'kubectl get pods --watch'   # kubectl get pods = lists the pods | --watch = keeps showing live changes
+                }
+            }
+        }
+    }
+}
+
+# GitLab CI/CD - Prometheus and Logging Integration
+stages:                                         # stages (GitLab) = the order in which jobs run
+  - build                                       # build = the stage that builds
+  - push                                        # push = the stage that uploads
+  - deploy                                      # deploy = the stage that releases
+
+build:                                          # job name = a job GitLab runs
+  stage: build                                  # stage: = the stage this job belongs to
+  script:                                       # script (GitLab) = the commands the job runs
+    - docker build -t pathnex-web-app .         # docker build = builds an image from the Dockerfile | -t = gives the image a name (tag) | . = the current folder
+
+push:
+  stage: push
+  script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD"   # docker login = logs in to a registry | -u = user name | -p = password | $CI_... = a saved variable from GitLab
+    - docker push pathnex-web-app               # docker push = uploads an image to the registry
+
+deploy:
+  stage: deploy
+  script:
+    - kubectl apply -f kubernetes/deployment.yaml
+    - kubectl get pods --watch
+
+
+# Docker
+# Flask Application (Python)
+from flask import Flask                         # from flask import Flask = loads the Flask web framework
+app = Flask(__name__)                           # Flask(__name__) = creates the web application
+@app.route('/')                                 # @app.route('/') = links the main URL path to the function below
+def home():                                     # def = defines a function
+    return "Hello Pathnex"                      # return = sends the given value back as the response
+app.run(host='0.0.0.0', port=5000)              # app.run = starts the web server | host='0.0.0.0' = accept requests from any address | port=5000 = the port to listen on
+
+# Docker File
+FROM python:3.11                                # FROM = the base image to start from | python:3.11 = the Python image, version 3.11
+WORKDIR /opt/pathnex/flask-app                  # WORKDIR = sets the working folder inside the image
+COPY . /opt/pathnex/flask-app/                  # COPY = copies a file from my computer into the image | . = everything in the current folder
+RUN pip install flask                           # RUN = runs a command while the image is being built | pip install = installs a Python package | flask = the Flask web framework package
+CMD ["python", "/opt/pathnex/flask-app/app.py"] # CMD = the default command that runs when the container starts | python = runs a Python file
