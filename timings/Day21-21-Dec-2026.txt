@@ -1,0 +1,4 @@
+1 Hour understand the day 21code and practice it
+2 Hours Practice on Kubernetes 
+3 Hours Watching Kubernetes video on youtube
+2 hr Evening Session on Terraform in Morning
