@@ -1,0 +1,4 @@
+1 Hour understand the day 22 code and practice it
+2 Hours Practice on Kubernetes 
+3 Hours Watching Kubernetes video on youtube
+2 hr Morning Session on Ansible in Morning
