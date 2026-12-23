@@ -1,0 +1,3 @@
+1 Hour understand the day 23 code and practice it
+4 Hours Practice on Kubernetes
+4.5 hr Morning Session on CI/CD in Morning
