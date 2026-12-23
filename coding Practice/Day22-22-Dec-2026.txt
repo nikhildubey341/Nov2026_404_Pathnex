@@ -1,0 +1,129 @@
+Day 22 - Multi-Cluster Kubernetes Management
+
+# Ansible - Deploy Nginx Across Multiple Kubernetes Clusters
+- name: Deploy Nginx across multiple Kubernetes clusters   # name (play) = a label for the whole job
+  hosts: localhost                              # hosts: localhost = run only on the machine running Ansible
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Configure kubectl for cluster 1     # name (task) = a label for one step
+      command: kubectl --context=us-east config use-context us-east-cluster   # command = module that runs a command on the server | --context = picks which cluster to use | config use-context = switches kubectl to the given cluster
+    - name: Deploy Nginx on Cluster 1
+      command: kubectl apply -f kubernetes/deployment.yaml   # kubectl apply -f = creates or updates objects from a file
+    - name: Configure kubectl for cluster 2
+      command: kubectl --context=us-west config use-context us-west-cluster
+    - name: Deploy Nginx on Cluster 2
+      command: kubectl apply -f kubernetes/deployment.yaml
+
+# Terraform - Multi-Region Kubernetes Cluster with EKS and GKE
+resource "aws_eks_cluster" "pathnex_eks" {      # resource = a thing Terraform creates (type + my own nickname)
+  name     = "pathnex-eks-cluster"              # name (EKS cluster) = the name of the cluster
+  role_arn = aws_iam_role.eks_cluster_role.arn  # role_arn = the IAM role the cluster uses
+
+  vpc_config {                                  # vpc_config = the network settings of the cluster
+    subnet_ids = [aws_subnet.pathnex_subnet.id] # subnet_ids = the subnets the cluster uses
+  }
+
+  depends_on = [aws_iam_role_policy_attachment.eks_cluster_role_policy]   # depends_on = creates this only after the listed items are ready
+}
+
+resource "google_container_cluster" "pathnex_gke" {
+  name     = "pathnex-gke-cluster"              # name (GKE cluster) = the name of the cluster
+  location = "us-central1-a"                    # location (GCP) = the Google data center zone
+  initial_node_count = 3                        # initial_node_count = how many servers the cluster starts with
+  node_config {                                 # node_config = the settings of each server in the cluster
+    machine_type = "n1-standard-1"              # machine_type = the size of the Google server (CPU and RAM)
+  }
+}
+
+# Kubernetes - Federated Deployment with Multiple Clusters
+apiVersion: apps/v1                             # apiVersion = which Kubernetes API version this object uses
+kind: Deployment                                # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: pathnex-deployment                      # name (Kubernetes) = the name of this object
+spec:                                           # spec = the desired setup of this object
+  replicas: 3                                   # replicas = how many pods should always be running
+  selector:                                     # selector = how it finds the pods that belong to it
+    matchLabels:                                # matchLabels = pods with this label belong to it
+      app: pathnex-app
+  template:                                     # template = the blueprint used to create each pod
+    metadata:
+      labels:                                   # labels = tags attached to the pod (must match the selector)
+        app: pathnex-app
+    spec:
+      containers:                               # containers = the list of containers inside the pod
+        - name: nginx                           # name (container) = the name of the container inside the pod
+          image: nginx                          # image = the Docker image to run
+          ports:                                # ports = the list of ports the container uses
+            - containerPort: 80                 # containerPort = the port the app listens on inside the container
+---                                             # --- = separates two objects in one file
+apiVersion: federation.k8s.io/v1beta1
+kind: FederatedDeployment
+metadata:
+  name: pathnex-federated-deployment
+  namespace: default                            # namespace = the group inside the cluster where the object lives
+spec:
+  template:
+    spec:
+      replicas: 3
+      selector:
+        matchLabels:
+          app: pathnex-app
+      template:
+        metadata:
+          labels:
+            app: pathnex-app
+        spec:
+          containers:
+            - name: nginx
+              image: nginx
+              ports:
+                - containerPort: 80
+
+# Jenkinsfile - Multi-Cluster Deployment Strategy
+pipeline {                                      # pipeline = the whole CI/CD process
+    agent any                                   # agent any = run on any available machine
+    stages {                                    # stages (Jenkins) = the list of phases
+        stage('Deploy to Cluster 1') {          # stage (Jenkins) = one phase
+            steps {                             # steps = the commands to run in a stage
+                script {                        # script (Jenkins) = a block that allows full Groovy code
+                    sh 'kubectl --context=us-east-cluster apply -f kubernetes/deployment.yaml'   # sh = runs a shell command
+                }
+            }
+        }
+        stage('Deploy to Cluster 2') {
+            steps {
+                script {
+                    sh 'kubectl --context=us-west-cluster apply -f kubernetes/deployment.yaml'
+                }
+            }
+        }
+    }
+}
+
+# GitLab CI/CD - Multi-Cluster Deployment Strategy
+stages:                                         # stages (GitLab) = the order in which jobs run
+  - deploy                                      # deploy = the stage that releases
+
+deploy_cluster_1:                               # job name = a job GitLab runs
+  stage: deploy                                 # stage: = the stage this job belongs to
+  script:                                       # script (GitLab) = the commands the job runs
+    - kubectl --context=us-east-cluster apply -f kubernetes/deployment.yaml
+
+deploy_cluster_2:
+  stage: deploy
+  script:
+    - kubectl --context=us-west-cluster apply -f kubernetes/deployment.yaml
+
+
+
+# Docker
+# Compose with MySQL
+version: '3'                                    # version = the Docker Compose file format version
+services:                                       # services = the list of containers to run
+  db:                                           # db = the name of this service
+    image: mysql:8                              # image = the Docker image to run | mysql:8 = the MySQL image, version 8
+    container_name: pathnex-db                  # container_name = the fixed name given to the container
+    environment:                                # environment (Compose) = environment variables set inside the container
+      MYSQL_ROOT_PASSWORD: root                 # MYSQL_ROOT_PASSWORD = the password of the MySQL root user
+  web:                                          # web = the name of this service
+    image: nginx
+    container_name: pathnex-web
