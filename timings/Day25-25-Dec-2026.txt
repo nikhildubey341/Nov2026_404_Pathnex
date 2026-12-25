@@ -1,0 +1,3 @@
+1 Hour understand the day 25 code and practice it
+5 Hours Practice on Kubernetes
+5 Hours watch kubernetes videos
