@@ -1,0 +1,3 @@
+1 Hour understand the day 26 code and practice it
+6 Hours Practice on Kubernetes
+2 Hours session on ELK in morning
