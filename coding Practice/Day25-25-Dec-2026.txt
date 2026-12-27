@@ -1,0 +1,122 @@
+# Day 25 - Continuous Monitoring and Alerts
+
+# Ansible - Setup Prometheus Node Exporter for Monitoring
+
+- name: Setup Prometheus Node Exporter         # name (play) = a label for the whole job
+  hosts: all                                   # hosts: all = run on every server in the inventory file
+  become: yes                                  # become: yes = run as admin (sudo)
+  tasks:                                       # tasks = the list of steps to run in order
+    - name: Install Prometheus Node Exporter   # name (task) = a label for one step
+      yum:                                     # yum = package manager used to install software
+        name: prometheus-node-exporter         # name (module) = the package to install
+        state: present                         # state: present = make sure it is installed
+    - name: Start Prometheus Node Exporter service
+      service:                                 # service = module that controls background services
+        name: prometheus-node-exporter         # name (service module) = the service to manage
+        state: started                         # state: started = make sure the service is running now
+        enabled: yes                           # enabled: yes = start the service automatically after reboot
+
+# Terraform - Create CloudWatch Alarms
+resource "aws_cloudwatch_metric_alarm" "pathnex_cpu_alarm" {   # resource = a thing Terraform creates (type + my own nickname)
+  alarm_name          = "pathnex-cpu-utilization-high"         # alarm_name = the name of the alarm
+  comparison_operator = "GreaterThanThreshold"                 # comparison_operator = how the value is compared with the threshold
+  evaluation_periods  = "1"                                    # evaluation_periods = how many checks in a row must break the limit
+  metric_name         = "CPUUtilization"                       # metric_name = the measurement the alarm watches
+  namespace           = "AWS/EC2"                              # namespace (CloudWatch) = the AWS service group the metric belongs to
+  period              = "60"                                   # period = the length of each check in seconds
+  statistic           = "Average"                              # statistic = how the values are combined (Average = the mean)
+  threshold           = "80"                                   # threshold = the limit that triggers the alarm
+
+  dimensions = {                                               # dimensions = filters that pick which item to watch
+    InstanceId = aws_instance.pathnex_ec2.id                   # InstanceId = the server the alarm watches
+  }
+
+  alarm_actions = [aws_sns_topic.pathnex_alerts.arn]           # alarm_actions = what to do when the alarm triggers (here: notify the SNS topic)
+}
+
+resource "aws_sns_topic" "pathnex_alerts" {
+  name = "pathnex-alerts"                                      # name (SNS topic) = the name of the notification topic
+}
+
+# Kubernetes - Set Up Prometheus and Grafana
+apiVersion: apps/v1                            # apiVersion = which Kubernetes API version this object uses
+kind: Deployment                               # kind = the type of object to create
+metadata:                                      # metadata = information that identifies this object
+  name: prometheus                             # name (Kubernetes) = the name of this object
+spec:                                          # spec = the desired setup of this object
+  replicas: 1                                  # replicas = how many pods should always be running
+  selector:                                    # selector = how it finds the pods that belong to it
+    matchLabels:                               # matchLabels = pods with this label belong to it
+      app: prometheus
+  template:                                    # template = the blueprint used to create each pod
+    metadata:
+      labels:                                  # labels = tags attached to the pod (must match the selector)
+        app: prometheus
+    spec:
+      containers:                              # containers = the list of containers inside the pod
+        - name: prometheus                     # name (container) = the name of the container inside the pod
+          image: prom/prometheus:latest        # image = the Docker image to run
+          ports:                               # ports = the list of ports the container uses
+            - containerPort: 9090              # containerPort = the port the app listens on inside the container
+---                                            # --- = separates two objects in one file
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:latest
+          ports:
+            - containerPort: 3000
+
+# Jenkinsfile - Continuous Monitoring and Alerts in CI Pipeline
+pipeline {                                     # pipeline = the whole CI/CD process
+    agent any                                  # agent any = run on any available machine
+    stages {                                   # stages (Jenkins) = the list of phases
+        stage('Monitor') {                     # stage (Jenkins) = one phase
+            steps {                            # steps = the commands to run in a stage
+                script {                       # script (Jenkins) = a block that allows full Groovy code
+                    echo 'Triggering CloudWatch alarms if CPU exceeds 80%'   # echo = prints the given text on the screen
+                    sh 'aws cloudwatch put-metric-data --namespace "AWS/EC2" --metric-name "CPUUtilization" --value 90'   # sh = runs a shell command | aws cloudwatch put-metric-data = sends a custom measurement to CloudWatch | --namespace = the group the metric belongs to | --metric-name = the name of the measurement | --value = the number to send
+                }
+            }
+        }
+        stage('Test') {
+            steps {
+                echo 'Running tests...'
+            }
+        }
+    }
+}
+
+# GitLab CI/CD - Monitoring and Alerting in CI/CD Pipeline
+stages:                                        # stages (GitLab) = the order in which jobs run
+  - monitor                                    # monitor = the stage that sends monitoring data
+  - test                                       # test = the stage that tests
+
+monitor:                                       # job name = a job GitLab runs
+  stage: monitor                               # stage: = the stage this job belongs to
+  script:                                      # script (GitLab) = the commands the job runs
+    - aws cloudwatch put-metric-data --namespace "AWS/EC2" --metric-name "CPUUtilization" --value 90
+
+test:
+  stage: test
+  script:
+    - echo "Running tests..."
+
+
+# Docker
+# .dockerignore file
+node_modules                                   # node_modules = the folder of Node.js packages, left out of the image
+.git                                           # .git = the Git history folder, left out of the image
+temp                                           # temp = a temporary folder, left out of the image
