@@ -1,0 +1,89 @@
+# Day 24 - Advanced Terraform Modules and CI/CD Pipeline Scaling
+
+# Ansible - Deploy Docker Containers with Kubernetes Using Helm
+
+- name: Deploy Docker Containers with Helm      # name (play) = a label for the whole job
+  hosts: localhost                              # hosts: localhost = run only on the machine running Ansible
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Install Helm                        # name (task) = a label for one step
+      command: curl https://raw.githubusercontent.com/helm/helm/master/scripts/get-helm-3 | bash   # command = module that runs a command on the server | curl = a tool to transfer data from web addresses | | = sends the output of one command to the next | bash = runs the received script
+    - name: Deploy microservices with Helm
+      command: helm install pathnex-app ./microservice-chart   # helm install = installs a chart as a named release | pathnex-app = the release name | ./microservice-chart = the chart folder on my computer
+
+# Terraform - Multi-Module Infrastructure with Outputs
+module "pathnex_vpc" {                          # module = a reusable group of Terraform code
+  source = "./vpc"                              # source (module) = the folder where the module code is
+}
+
+module "pathnex_instance" {
+  source = "./instance"
+  vpc_id = module.pathnex_vpc.vpc_id            # vpc_id = the network this item belongs to | module.pathnex_vpc.vpc_id = a value given out by another module
+}
+
+output "instance_id" {                          # output = a value Terraform shows after it finishes
+  value = module.pathnex_instance.instance_id   # value = the data the output shows
+}
+
+# Kubernetes - Helm-based Auto-Scaling Deployments
+apiVersion: apps/v1                             # apiVersion = which Kubernetes API version this object uses
+kind: Deployment                                # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: pathnex-web-app                         # name (Kubernetes) = the name of this object
+spec:                                           # spec = the desired setup of this object
+  replicas: 3                                   # replicas = how many pods should always be running
+  selector:                                     # selector = how it finds the pods that belong to it
+    matchLabels:                                # matchLabels = pods with this label belong to it
+      app: pathnex-web-app
+  template:                                     # template = the blueprint used to create each pod
+    metadata:
+      labels:                                   # labels = tags attached to the pod (must match the selector)
+        app: pathnex-web-app
+    spec:
+      containers:                               # containers = the list of containers inside the pod
+        - name: nginx                           # name (container) = the name of the container inside the pod
+          image: nginx                          # image = the Docker image to run
+          ports:                                # ports = the list of ports the container uses
+            - containerPort: 80                 # containerPort = the port the app listens on inside the container
+---                                             # --- = separates two objects in one file
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: pathnex-web-app-hpa
+spec:
+  scaleTargetRef:                               # scaleTargetRef = the object to scale
+    apiVersion: apps/v1
+    kind: Deployment
+    name: pathnex-web-app                       # name (scale target) = the name of the object to scale
+  minReplicas: 2                                # minReplicas = the fewest pods allowed
+  maxReplicas: 10                               # maxReplicas = the most pods allowed
+  targetCPUUtilizationPercentage: 80            # targetCPUUtilizationPercentage = the CPU usage % that triggers scaling
+
+# Jenkinsfile - Scaling CI/CD Pipeline
+pipeline {                                      # pipeline = the whole CI/CD process
+    agent any                                   # agent any = run on any available machine
+    stages {                                    # stages (Jenkins) = the list of phases
+        stage('Scale Up') {                     # stage (Jenkins) = one phase
+            steps {                             # steps = the commands to run in a stage
+                echo 'Scaling up Jenkins pipeline agents for heavy workloads...'   # echo = prints the given text on the screen
+                // Simulating scaling logic     # // = a comment line in Groovy
+            }
+        }
+        stage('Build') {
+            steps {
+                echo 'Building project...'
+            }
+        }
+        stage('Deploy') {
+            steps {
+                echo 'Deploying project...'
+            }
+        }
+    }
+}
+
+
+# Docker
+# Healthcheck
+
+FROM nginx                                      # FROM = the base image to start from
+HEALTHCHECK CMD curl --fail http://localhost || exit 1   # HEALTHCHECK = a command Docker runs to test if the container is healthy | CMD = the default command that runs when the container starts | curl = a tool to transfer data from web addresses | --fail = makes curl report an error if the page fails | || = runs the next command only if the first one failed | exit 1 = stops with an error code
