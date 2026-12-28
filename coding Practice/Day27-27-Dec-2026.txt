@@ -1,0 +1,62 @@
+# Day 27 - Serverless Scaling with Lambda and DynamoDB
+
+# Ansible - Deploy Serverless Lambda Functions
+- name: Deploy Serverless Lambda Function       # name (play) = a label for the whole job
+  hosts: localhost                              # hosts: localhost = run only on the machine running Ansible
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Create Lambda function              # name (task) = a label for one step
+      command: aws lambda create-function --function-name pathnex-lambda --runtime nodejs14.x --role arn:aws:iam::123456789012:role/lambda-role --handler index.handler --zip-file fileb://lambda.zip   # command = module that runs a command on the server | aws lambda create-function = creates a Lambda function | --function-name = the name of the function | --runtime = the language and version used to run the code | --role = the IAM role the function uses | --handler = the file and function where the code starts | --zip-file = the zip file that holds the code
+
+# Terraform - Create DynamoDB Table for Serverless Application
+resource "aws_dynamodb_table" "pathnex_table" { # resource = a thing Terraform creates (type + my own nickname)
+  name           = "pathnex-table"              # name (DynamoDB table) = the name of the table
+  hash_key       = "id"                         # hash_key = the main key field that identifies each item
+  billing_mode   = "PAY_PER_REQUEST"            # billing_mode = how you pay (PAY_PER_REQUEST = pay only for the requests used)
+  attribute {                                   # attribute = a field that the table keys use
+    name = "id"                                 # name (attribute) = the name of the field
+    type = "S"                                  # type (attribute) = the data type of the field (S = string)
+  }
+}
+
+# Kubernetes - Deploy Serverless Using Kubeless
+apiVersion: kubeless.io/v1beta1                 # apiVersion = which Kubernetes API version this object uses
+kind: Function                                  # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: pathnex-lambda                          # name (Kubernetes) = the name of this object
+  namespace: default                            # namespace = the group inside the cluster where the object lives
+spec:                                           # spec = the desired setup of this object
+  runtime: nodejs14                             # runtime = the language and version used to run the code
+  handler: index.handler                        # handler = the file and function where the code starts
+  function: |                                   # function = the code of the function | | = keeps the next lines as plain text
+    module.exports = function(event, context) { # module.exports = makes the function available to Kubeless | event = the data that triggers the function | context = information about the run
+      context.succeed('Hello World');           # context.succeed = ends the function and returns the given result
+    };
+
+# Jenkinsfile - Lambda Function Deployment Pipeline
+pipeline {                                      # pipeline = the whole CI/CD process
+    agent any                                   # agent any = run on any available machine
+    stages {                                    # stages (Jenkins) = the list of phases
+        stage('Build') {                        # stage (Jenkins) = one phase
+            steps {                             # steps = the commands to run in a stage
+                echo 'Building Lambda function package...'   # echo = prints the given text on the screen
+                sh 'zip -r lambda.zip lambda/'  # sh = runs a shell command | zip -r = packs a folder and its files into a zip file
+            }
+        }
+        stage('Deploy to Lambda') {
+            steps {
+                script {                        # script (Jenkins) = a block that allows full Groovy code
+                    sh 'aws lambda update-function-code --function-name pathnex-lambda --zip-file fileb://lambda.zip'   # aws lambda update-function-code = replaces the code of a Lambda function
+                }
+            }
+        }
+    }
+}
+
+
+# Docker
+# Docker Exec & Resource Limits
+docker exec -it pathnex-nginx bash              # docker exec = runs a command inside a running container | -it = opens an interactive terminal | bash = the shell program to open
+docker stats                                    # docker stats = shows live CPU and memory use of containers
+
+# Bash
+docker run -d --memory="512m" --cpus="1.0" nginx   # docker run = create and start a container from an image | -d = runs the container in the background | --memory = the most memory the container can use | --cpus = the most CPU cores the container can use
