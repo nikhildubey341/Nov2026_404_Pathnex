@@ -1,0 +1,47 @@
+# Day 28 - Advanced Networking with VPCs and Peering
+
+# Ansible - Set Up VPC Peering Between AWS Accounts
+
+- name: Setup VPC Peering Between Accounts      # name (play) = a label for the whole job
+  hosts: localhost                              # hosts: localhost = run only on the machine running Ansible
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Create VPC peering connection       # name (task) = a label for one step
+      command: aws ec2 create-vpc-peering-connection --vpc-id vpc-12345678 --peer-vpc-id vpc-87654321   # command = module that runs a command on the server | aws ec2 create-vpc-peering-connection = links two VPC networks together | --vpc-id = the network that asks for the link | --peer-vpc-id = the network on the other side of the link
+
+# Terraform - VPC Peering and Route Tables
+resource "aws_vpc_peering_connection" "pathnex_peering" {   # resource = a thing Terraform creates (type + my own nickname)
+  vpc_id      = aws_vpc.pathnex_vpc.id          # vpc_id = the network this item belongs to
+  peer_vpc_id = aws_vpc.peer_vpc.id             # peer_vpc_id = the network on the other side of the link
+}
+
+resource "aws_route" "pathnex_route" {
+  route_table_id         = aws_route_table.pathnex_rt.id   # route_table_id = the route table this route is added to
+  destination_cidr_block = "10.0.0.0/16"        # destination_cidr_block = the IP range this route sends traffic to
+  vpc_peering_connection_id = aws_vpc_peering_connection.pathnex_peering.id   # vpc_peering_connection_id = the peering link the traffic goes through
+}
+
+# Kubernetes - Multi-Cluster VPC Peering and Network Policy
+apiVersion: networking.k8s.io/v1                # apiVersion = which Kubernetes API version this object uses
+kind: NetworkPolicy                             # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: pathnex-vpc-policy                      # name (Kubernetes) = the name of this object
+spec:                                           # spec = the desired setup of this object
+  podSelector:                                  # podSelector = picks the pods this rule applies to
+    matchLabels:                                # matchLabels = pods with this label belong to it
+      app: pathnex-app
+  ingress:                                      # ingress (Kubernetes) = rule for incoming traffic
+    - from:                                     # from = the sources allowed to send traffic in
+        - podSelector:
+            matchLabels:
+              app: pathnex-db
+
+
+
+# Docker
+# Docker Save, Load & Backup
+docker save -o pathnex-nginx.tar pathnex-nginx  # docker save = saves an image into a tar file | -o = the output file name
+
+docker load -i pathnex-nginx.tar                # docker load = loads an image from a tar file | -i = the input file name
+
+# Bash
+docker run --rm -v pathnex-volume:/data -v $(pwd):/backup ubuntu tar czf /backup pathnex-backup.tar.gz /data   # docker run = create and start a container from an image | --rm = removes the container after it stops | -v = connects a volume or folder to the container | $(pwd) = the current folder path | tar = packs files into one archive | czf = create, compress, and name the file
