@@ -1,0 +1,4 @@
+1 Hour Learn and Practice day 29 Code
+2 Hour Morning class on SRE
+3 Hour Again Revison Linux through videos
+3 Hour Practice on Kuberenete and Helm

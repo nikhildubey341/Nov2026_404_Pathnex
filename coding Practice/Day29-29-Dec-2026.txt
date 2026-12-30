@@ -1,0 +1,88 @@
+# Day 29 - Final Project Setup and Configuration
+
+# Ansible - Complete Deployment Setup
+
+- name: Complete Deployment Setup               # name (play) = a label for the whole job
+  hosts: all                                    # hosts: all = run on every server in the inventory file
+  become: yes                                   # become: yes = run as admin (sudo)
+  tasks:                                        # tasks = the list of steps to run in order
+    - name: Deploy Nginx, MySQL, and Redis with Docker   # name (task) = a label for one step
+      command: docker-compose -f /path/to/docker-compose.yml up -d   # command = module that runs a command on the server | docker-compose up = creates and starts all containers in a Compose file | -f = the Compose file to use | -d = runs the container in the background
+      
+# Terraform - Provisioning Multi-Tier Application with VPC and Security
+resource "aws_vpc" "pathnex_vpc" {              # resource = a thing Terraform creates (type + my own nickname)
+  cidr_block = "10.0.0.0/16"                    # cidr_block = the IP address range of the network
+}
+
+resource "aws_instance" "pathnex_app" {
+  ami           = "ami-0abcd1234abcd1234"       # ami = the OS image used to create the server
+  instance_type = "t2.medium"                   # instance_type = the size of the server (CPU and RAM)
+  subnet_id     = aws_subnet.pathnex_subnet.id  # subnet_id = the subnet the server is placed in
+  security_groups = [aws_security_group.pathnex_sg.name]   # security_groups = the security groups attached to the server
+}
+
+# Kubernetes - Deploy Full Application Stack
+apiVersion: apps/v1                             # apiVersion = which Kubernetes API version this object uses
+kind: Deployment                                # kind = the type of object to create
+metadata:                                       # metadata = information that identifies this object
+  name: pathnex-app                             # name (Kubernetes) = the name of this object
+spec:                                           # spec = the desired setup of this object
+  replicas: 2                                   # replicas = how many pods should always be running
+  selector:                                     # selector = how it finds the pods that belong to it
+    matchLabels:                                # matchLabels = pods with this label belong to it
+      app: pathnex-app
+  template:                                     # template = the blueprint used to create each pod
+    metadata:
+      labels:                                   # labels = tags attached to the pod (must match the selector)
+        app: pathnex-app
+    spec:
+      containers:                               # containers = the list of containers inside the pod
+        - name: nginx                           # name (container) = the name of the container inside the pod
+          image: nginx                          # image = the Docker image to run
+          ports:                                # ports = the list of ports the container uses
+            - containerPort: 80                 # containerPort = the port the app listens on inside the container
+---                                             # --- = separates two objects in one file
+apiVersion: v1
+kind: Service
+metadata:
+  name: pathnex-service
+spec:
+  selector:
+    app: pathnex-app
+  ports:
+    - port: 80                                  # port = the port the service listens on
+      targetPort: 80                            # targetPort = the container port the service sends traffic to
+
+
+# Docker
+# Docker Security & Cleanup
+FROM nginx                                      # FROM = the base image to start from
+RUN useradd pathnexuser                         # RUN = runs a command while the image is being built | useradd = creates a new user account
+USER pathnexuser                                # USER = sets the user that runs the next commands and the container
+
+# Commands
+docker container prune                          # docker container prune = deletes all stopped containers
+docker image prune                              # docker image prune = deletes unused images
+docker volume prune                             # docker volume prune = deletes unused volumes
+docker network prune                            # docker network prune = deletes unused networks
+docker system prune -a                          # docker system prune = deletes all unused Docker data | -a = includes all unused images, not only untagged ones
+
+
+# Final Docker Project
+version: '3'                                    # version = the Docker Compose file format version
+services:                                       # services = the list of containers to run
+  frontend:                                     # frontend = the name of this service
+    image: nginx                                # image = the Docker image to run
+    container_name: pathnex-frontend            # container_name = the fixed name given to the container
+    ports:                                      # ports = the list of ports the container uses
+      - "80:80"                                 # "80:80" = host port 80 to container port 80
+  backend:
+    build: ./backend                            # build (Compose) = builds the image from the Dockerfile in the given folder
+    container_name: pathnex-backend
+    ports:
+      - "5000:5000"
+  database:
+    image: mysql:8                              # mysql:8 = the MySQL image, version 8
+    container_name: pathnex-mysql
+    environment:                                # environment (Compose) = environment variables set inside the container
+      MYSQL_ROOT_PASSWORD: root                 # MYSQL_ROOT_PASSWORD = the password of the MySQL root user
